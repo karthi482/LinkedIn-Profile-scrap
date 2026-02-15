@@ -1,0 +1,87 @@
+
+from camoufox.sync_api import Camoufox
+from urllib.parse import quote_plus
+import time, random, os, re
+from datetime import datetime
+
+STATE_PATH = "linkedin_state.json"
+OUT_DIR = "saved_html"
+
+NAMES = ["Marwa Adi","Maureen Clark","Michele Sergie"]
+def safe_filename(text: str) -> str:
+    text = text.strip().lower()
+    text = re.sub(r"\s+", "_", text)
+    text = re.sub(r"[^a-z0-9_]+", "", text)
+    return text[:80] or "name"
+
+def ensure_logged_in_or_manual_fix(page, context):
+    """
+    If LinkedIn sends you to login/checkpoint, you fix it manually once,
+    then we save refreshed session.
+    """
+    url = (page.url or "").lower()
+    if "login" in url or "checkpoint" in url:
+        print("\n⚠️ LinkedIn asked for login/verification.")
+        print("➡️ Please complete it manually in the opened browser.")
+        print("➡️ After you land on LinkedIn (feed/search), come back and press Enter.\n")
+        input("Press Enter after manual login/verification is done...")
+
+        # Save refreshed session after manual verification
+        context.storage_state(path=STATE_PATH)
+        print(f"✅ Session refreshed: {os.path.abspath(STATE_PATH)}")
+
+def save_current_page_html(page, out_path: str, scroll_times: int = 8):
+    # scroll to load more results
+    for _ in range(scroll_times):
+        page.mouse.wheel(0, 1800)
+        time.sleep(random.uniform(1.0, 2.0))
+
+    html = page.content()
+    with open(out_path, "w", encoding="utf-8") as f:
+        f.write(html)
+
+def main():
+    os.makedirs(OUT_DIR, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+
+    with Camoufox(headless=False) as browser:
+        # Load stored session if available
+        if os.path.exists(STATE_PATH):
+            context = browser.new_context(storage_state=STATE_PATH, ignore_https_errors=True)
+        else:
+            context = browser.new_context(ignore_https_errors=True)
+
+        page = context.new_page()
+
+        # Open first search to trigger any login/checkpoint once
+        first_url = f"https://www.linkedin.com/search/results/people/?keywords={quote_plus(NAMES[0])}"
+        page.goto(first_url, wait_until="domcontentloaded", timeout=120000)
+        time.sleep(random.uniform(2, 4))
+
+        # If verification needed, user does it once
+        ensure_logged_in_or_manual_fix(page, context)
+
+        # Now loop through all names
+        for idx, name in enumerate(NAMES, start=1):
+            url = f"https://www.linkedin.com/search/results/people/?keywords={quote_plus(name)}"
+            print(f"\n[{idx}/{len(NAMES)}] Opening search for: {name}")
+            page.goto(url, wait_until="domcontentloaded", timeout=80000)
+            time.sleep(random.uniform(2, 4))
+
+            # If LinkedIn triggers checkpoint again, allow manual fix again
+            ensure_logged_in_or_manual_fix(page, context)
+
+            file_name = f"{stamp}_{safe_filename(name)}.html"
+            out_path = os.path.join(OUT_DIR, file_name)
+
+            save_current_page_html(page, out_path, scroll_times=5)
+            print(f"✅ Saved HTML: {os.path.abspath(out_path)}")
+
+        # Save session at end too (extra safety)
+        context.storage_state(path=STATE_PATH)
+        print(f"\n✅ Final session saved: {os.path.abspath(STATE_PATH)}")
+        input("\nDone. Press Enter to close the browser...")
+
+if __name__ == "__main__":
+    main()
+
