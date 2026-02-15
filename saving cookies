@@ -1,0 +1,17 @@
+from camoufox.sync_api import Camoufox
+import os
+
+STATE_PATH = "linkedin_state.json"
+
+with Camoufox(headless=False) as browser:
+    page = browser.new_page()
+    page.goto("https://www.linkedin.com/login", wait_until="domcontentloaded", timeout=120000)
+
+    print("\n✅ Login page opened.")
+    print("➡️ Login manually in the browser window.")
+    input("\n✅ AFTER you successfully login, come back here and press Enter to SAVE session...")
+
+    page.context.storage_state(path=STATE_PATH)
+    print(f"✅ Saved session to: {os.path.abspath(STATE_PATH)}")
+
+    input("Press Enter to close the browser...")
