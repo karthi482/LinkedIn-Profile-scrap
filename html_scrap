@@ -1,0 +1,63 @@
+import os
+import glob
+from bs4 import BeautifulSoup
+from urllib.parse import urljoin, urlparse
+from openpyxl import Workbook
+from openpyxl.utils import get_column_letter
+
+FOLDER = r"C:\Users\karthi\PyCharmMiscProject\vipul_basketball\linkedin\saved_html"
+OUT_XLSX = r"C:\Users\karthi\PyCharmMiscProject\vipul_basketball\linkedin\output_urls.xlsx"
+BASE = "https://www.linkedin.com"
+
+def normalize_link(href: str) -> str:
+    if not href:
+        return ""
+    abs_url = urljoin(BASE, href.strip())
+    p = urlparse(abs_url)
+    return f"{p.scheme}://{p.netloc}{p.path}"
+
+def is_profile_url(url: str) -> bool:
+    return url.startswith("https://www.linkedin.com/in/") and len(url.split("/in/")[-1]) > 0
+
+def extract_first_n_profiles(html_path: str, n: int = 3):
+    with open(html_path, "r", encoding="utf-8", errors="ignore") as f:
+        soup = BeautifulSoup(f.read(), "html.parser")
+
+    found, seen = [], set()
+    for a in soup.select("a[href]"):
+        url = normalize_link(a.get("href"))
+        if is_profile_url(url) and url not in seen:
+            seen.add(url)
+            found.append(url)
+            if len(found) >= n:
+                break
+
+    while len(found) < n:
+        found.append("")
+    return found
+
+# Collect HTML files
+html_files = sorted(glob.glob(os.path.join(FOLDER, "*.html")))
+if not html_files:
+    raise FileNotFoundError(f"No .html files found in: {FOLDER}")
+
+# Create Excel
+wb = Workbook()
+ws = wb.active
+ws.title = "profile_links"
+
+# Header
+ws.append(["html_name", "url1", "url2", "url3"])
+
+# Rows
+for path in html_files:
+    file_name = os.path.basename(path)
+    url1, url2, url3 = extract_first_n_profiles(path, n=3)
+    ws.append([file_name, url1, url2, url3])
+
+# Make columns wider (nice to read)
+for col_idx in range(1, 5):
+    ws.column_dimensions[get_column_letter(col_idx)].width = 45 if col_idx > 1 else 40
+
+wb.save(OUT_XLSX)
+print("✅ Saved Excel file:", OUT_XLSX)
